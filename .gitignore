@@ -1,0 +1,19 @@
+# Secrets and local environment
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local ChromaDB database and downloaded artifacts
+data/
+.chroma/
+.cache/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+evaluation/results/
