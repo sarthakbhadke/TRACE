@@ -1,133 +1,140 @@
-# TRACE — Trustworthy Retrieval, Attribution & Context Engine
+# TRACE: Trustworthy Retrieval, Attribution & Context Engine
 
-TRACE is a local-first, multi-document research assistant. It extracts text from PDF, DOCX and TXT files, creates local embeddings, stores passages in ChromaDB, retrieves evidence with dense + BM25 hybrid search, fuses rankings with Reciprocal Rank Fusion (RRF), reranks candidates with a local cross-encoder, and asks Gemini to generate evidence-grounded responses.
+TRACE is a local-first research assistant for your own documents. Upload PDF, DOCX or TXT files, ask questions, and get answers where every claim points back to a retrieved passage you can inspect.
 
-## Capabilities
+Embeddings, the vector store and the retrieval pipeline all run on your machine. Only the retrieved passages and your question are sent to Gemini to write the final answer.
 
-- PDF, DOCX and TXT ingestion
-- Page-aware PDF metadata and overlapping text chunks
-- Local embeddings using FastEmbed (`all-MiniLM-L6-v2`)
-- Persistent ChromaDB vector storage
-- Dense semantic retrieval
-- BM25 keyword retrieval
-- Reciprocal Rank Fusion (RRF)
-- Local cross-encoder reranking
-- Evidence labels `[S1]`, `[S2]`, etc. with source names and passage expanders
-- Ask questions across one or more documents
-- Compare selected documents
-- Research synthesis: themes, gaps, limitations, agreements and disagreements
+![TRACE dashboard](docs/images/dashboard.png)
 
-## Architecture
+## What it does
+
+- **Ingests** PDF, DOCX and TXT files, keeping page numbers for PDFs.
+- **Indexes** overlapping text chunks with local FastEmbed embeddings (`all-MiniLM-L6-v2`) in a persistent ChromaDB store.
+- **Retrieves** with dense semantic search and BM25 keyword search, merged by Reciprocal Rank Fusion (RRF).
+- **Reranks** the merged candidates with a local cross-encoder (`ms-marco-MiniLM-L-6-v2`).
+- **Answers** with Gemini using a grounded prompt that asks for `[S1]`, `[S2]` source citations and an explicit statement when the evidence is missing.
+- **Shows its work**: each answer comes with the retrieved passages, their source file, page, chunk, rerank score and retrieval method.
+- **Three workflows**: Ask, Compare Documents, and Research Synthesis.
+
+## How it works
 
 ```text
 PDF / DOCX / TXT
       |
-Text extraction + chunking
+Text extraction + chunking (1100 chars, 160 overlap)
       |
-Local FastEmbed embeddings -----------+
-      |                                |
-Persistent ChromaDB                   |
-      |                                |
-Dense vector search                   |
-      +---- BM25 keyword search -------+
-                    |
-              RRF fusion
-                    |
-           Candidate passages
-                    |
-       Local cross-encoder reranker
-                    |
-         Selected evidence [S1..Sn]
-                    |
-            Gemini generation
-                    |
-       Cited answer + inspectable evidence
+FastEmbed embeddings --> ChromaDB (persistent, cosine)
+      |
+Query --> dense search + BM25 --> RRF fusion --> cross-encoder rerank
+      |
+Top evidence passages [S1..Sn]
+      |
+Gemini answer with citations
+      |
+Streamlit UI: answer + inspectable evidence
 ```
 
-## Windows setup (CMD)
+## Quick start
 
-1. Extract the project files into your existing `C:\PROJECTS\TRACE` folder.
-2. Preserve your existing `.env`, `.venv`, `.git` and `data\chroma` folder.
-3. If you do not already have a `.env`, copy `.env.example` to `.env` and add your Google AI Studio API key.
-4. Activate the virtual environment:
+You need Python 3.10 or newer (developed on Python 3.13) and a free Gemini API key from [Google AI Studio](https://aistudio.google.com/).
+
+**1. Clone and enter the project**
+
+```bash
+git clone https://github.com/sarthakbhadke/TRACE.git
+cd TRACE
+```
+
+**2. Create a virtual environment and install dependencies**
+
+Windows (CMD):
 
 ```cmd
-cd /d C:\PROJECTS\TRACE
+python -m venv .venv
 .venv\Scripts\activate.bat
-```
-
-5. Install or update dependencies:
-
-```cmd
 python -m pip install -r requirements.txt
 ```
 
-6. Compile-check the application:
+macOS / Linux:
 
-```cmd
-python -m py_compile app.py ingestion.py embeddings.py vector_store.py reranker.py
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-7. Launch:
+**3. Add your API key**
 
-```cmd
-streamlit run app.py
-```
-
-## Configuration
-
-`.env` must contain:
+Copy `.env.example` to `.env` and fill in your key:
 
 ```env
-GEMINI_API_KEY=your_private_key
+GEMINI_API_KEY=your_key_here
 GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-The model name is configurable. If your Google AI Studio project does not have access to the configured model, set `GEMINI_MODEL` to a model currently available to your API key. Do not paste your API key into source code, screenshots, GitHub, or chat.
+`GEMINI_MODEL` is configurable. If your key does not have access to that model, set it to any Gemini model your account can use. Never commit `.env`; it is already in `.gitignore`.
 
-## Existing database compatibility
+**4. Run**
 
-The application uses the same persistent database location and Chroma collection name as the TRACE MVP:
+```bash
+streamlit run app.py
+```
 
-- Database folder: `data/chroma`
-- Collection: `trace_knowledge`
+Open `http://localhost:8501`, upload documents in the sidebar, click **Process documents**, then ask a question.
 
-The replacement `vector_store.py` is designed to reuse that collection. Do not delete `data/chroma` if you want to keep previously indexed documents. A ChromaDB schema migration is not intentionally performed.
-
-## First-run downloads
-
-FastEmbed downloads the local embedding and reranking model files the first time they are initialized. Internet access is needed for those downloads. Later runs use the local cache. On an 8 GB RAM laptop, process a modest number of documents at a time.
-
-## Important limitations
-
-- This is an academic MVP, not a production-secure multi-user service.
-- Gemini receives retrieved text passages. Do not upload confidential or sensitive documents.
-- Citation labels point to retrieved chunks; always inspect the original source before relying on important claims.
-- DOCX and TXT files do not have reliable page numbers in this implementation.
-- Scanned PDFs require OCR before ingestion.
-- Retrieval scores are ranking signals, not calibrated probabilities or accuracy measures.
-- Research-gap detection is evidence-based synthesis, not proof that a gap is novel in the entire literature.
-- The BM25 implementation calculates scores over the currently selected indexed corpus at query time; very large corpora may need a dedicated search index.
-
-## Evaluation
-
-The `evaluation/metrics.py` module provides Precision@K, Recall@K and MRR helpers. To report performance academically, create a small manually judged query set with relevant chunk IDs and calculate metrics against it. Do not claim retrieval accuracy without a defined test set.
+The first run downloads the embedding and reranking models, so it needs an internet connection and takes a little longer. Later runs use the local cache.
 
 ## Project structure
 
 ```text
 TRACE/
-├── app.py
-├── ingestion.py
-├── embeddings.py
-├── vector_store.py
-├── reranker.py
+├── app.py              Streamlit UI and the retrieve -> rerank -> generate pipeline
+├── ingestion.py        Text extraction and chunking
+├── embeddings.py       Local FastEmbed embedder
+├── vector_store.py     ChromaDB store, BM25, dense search and RRF fusion
+├── reranker.py         Local cross-encoder reranker
 ├── requirements.txt
 ├── .env.example
-├── .gitignore
-├── README.md
 ├── evaluation/
-│   └── metrics.py
+│   ├── metrics.py          Precision@K, Recall@K, MRR helpers
+│   └── inspect_corpus.py   Exports indexed chunks to CSV for labelling
 └── tests/
-    └── test_metrics.py
+    └── test_metrics.py     Unit tests for the metric helpers
 ```
+
+Run the metric tests from the project root:
+
+```bash
+python -m unittest tests.test_metrics
+```
+
+## Evaluation status
+
+The retrieval metric helpers (Precision@K, Recall@K, MRR) and a corpus export script are in `evaluation/`. A labelled benchmark comparing dense-only, BM25-only, hybrid and hybrid + rerank retrieval has **not been run yet**, so this project makes no accuracy claims. The scores shown in the UI are ranking signals, not probabilities of an answer being correct.
+
+## Limitations
+
+- **Not formally benchmarked.** Testing so far is manual: a handful of documents and representative questions.
+- **Insufficient-evidence behaviour is prompt-based.** The model is instructed to say when the documents do not answer a question, but there is no score threshold enforcing it.
+- **Citations show which passage was retrieved, not that a claim is verified.** Check important claims against the source.
+- **Scanned PDFs need OCR first.** Tables and multi-column layouts may extract poorly.
+- **DOCX and TXT files have no page numbers.**
+- **BM25 is computed over the selected sources at query time.** This is fine for small collections but would need a dedicated index at scale.
+- **Single-user local app.** No authentication or access control.
+- **Privacy:** retrieved passages are sent to the Gemini API. Do not upload confidential documents unless you are comfortable with that.
+
+## Roadmap
+
+- Labelled retrieval benchmark and published results
+- Score-based abstention for questions the documents cannot answer
+- Claim-level citation checking
+- OCR for scanned PDFs
+- Retry and error handling for API outages
+
+## Tech stack
+
+Python, Streamlit, ChromaDB, FastEmbed, PyMuPDF, python-docx, Google Gen AI SDK (Gemini).
+
+## Author
+
+Sarthak Bhadke, MCA, Amity University Rajasthan. Built as an MCA minor project on evidence-grounded retrieval-augmented generation.
